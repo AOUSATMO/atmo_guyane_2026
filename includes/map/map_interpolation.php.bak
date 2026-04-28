@@ -1,0 +1,188 @@
+<?php
+require_once __DIR__ . '/../../config.php';
+require_once __DIR__ . '/../../functions/air_quality.php';
+
+// 🆕 Augmenter mémoire et temps d'exécution
+ini_set('memory_limit', '512M');
+set_time_limit(120);
+
+// ============================================
+// FONCTIONS GÉOMÉTRIQUES
+// ============================================
+function haversineDistance($lat1, $lon1, $lat2, $lon2) {
+    $R = 6371;
+    $dLat = deg2rad($lat2 - $lat1);
+    $dLon = deg2rad($lon2 - $lon1);
+    $a = sin($dLat/2) * sin($dLat/2) + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLon/2) * sin($dLon/2);
+    $c = 2 * atan2(sqrt($a), sqrt(1-$a));
+    return $R * $c;
+}
+
+// ============================================
+// IDW depuis les cellules CAMS
+// ============================================
+function idwInterpolateFromCAMS($targetLat, $targetLon, $sources, $power = 2, $maxDistance = 100) {
+    $numerator = 0;
+    $denominator = 0;
+    $hasData = false;
+    
+    foreach ($sources as $src) {
+        $distance = haversineDistance($targetLat, $targetLon, $src['lat'], $src['lon']);
+        
+        if ($distance > $maxDistance) continue;
+        if ($distance < 0.5) return $src['value'];
+        
+        $weight = 1 / pow($distance, $power);
+        $numerator += $weight * $src['value'];
+        $denominator += $weight;
+        $hasData = true;
+    }
+    
+    return $hasData ? $numerator / $denominator : null;
+}
+
+// ============================================
+// 🆕 Charge TOUTE la grille (83 200 points)
+// ============================================
+function loadGuyaneGrid() {
+    static $cache = null;
+    if ($cache !== null) return $cache;
+    
+    $path = __DIR__ . '/../../assets/geojson/grid_guyane.json';
+    if (!file_exists($path)) {
+        throw new Exception("Grille introuvable : $path");
+    }
+    
+    $data = json_decode(file_get_contents($path), true);
+    if (!$data || !isset($data['points'])) {
+        throw new Exception("JSON grille invalide");
+    }
+    
+    $cache = $data['points'];
+    return $cache;
+}
+
+// ============================================
+// 🆕 GÉNÉRATION HEATMAP : interpolation sur TOUTE la grille
+// ============================================
+function generateHeatmapData($stationsData, $pollutant, $jour = 'j', $dateOffset = 0) {
+    
+    // Cache 15 min par couple (polluant, jour)
+    $cache_dir = __DIR__ . '/../../cache';
+    @mkdir($cache_dir, 0777, true);
+    $cache_file = $cache_dir . '/heatmap_' . $pollutant . '_' . $jour . '.json';
+    
+    if (file_exists($cache_file) && (time() - filemtime($cache_file)) < 900) {
+        $cached = json_decode(file_get_contents($cache_file), true);
+        if ($cached) return $cached;
+    }
+    
+    // 1️⃣ Récupère les cellules CAMS via bounding_box (1 seul appel API)
+    $grid_cams = fetchAirQualityGrid();
+    if (!$grid_cams || !is_array($grid_cams)) {
+        return ['type' => 'FeatureCollection', 'features' => []];
+    }
+    
+    // 2️⃣ Construit la liste des "sources" (cellules CAMS avec valeur)
+    $sources = [];
+    foreach ($grid_cams as $cell) {
+        $lat = $cell['latitude'] ?? null;
+        $lon = $cell['longitude'] ?? null;
+        if ($lat === null || $lon === null) continue;
+        
+        $value = null;
+        if ($jour === 'j' && isset($cell['current'][$pollutant])) {
+            $value = $cell['current'][$pollutant];
+        } else {
+            $dayHourly = getHourlyForDay($cell, $dateOffset);
+            if ($dayHourly && !empty($dayHourly[$pollutant])) {
+                $values = array_filter($dayHourly[$pollutant], fn($v) => $v !== null);
+                if (!empty($values)) {
+                    $value = max($values);
+                }
+            }
+        }
+        
+        if ($value !== null) {
+            $sources[] = [
+                'lat' => $lat,
+                'lon' => $lon,
+                'value' => $value
+            ];
+        }
+    }
+    
+    if (empty($sources)) {
+        return ['type' => 'FeatureCollection', 'features' => []];
+    }
+    
+    // 3️⃣ 🆕 Charge TOUTE la grille fine (83 200 points)
+    try {
+        $grille_fine = loadGuyaneGrid();
+    } catch (Exception $e) {
+        return ['type' => 'FeatureCollection', 'features' => []];
+    }
+    
+    // 4️⃣ Interpole sur chaque point
+    $features = [];
+    foreach ($grille_fine as $point) {
+        $val = idwInterpolateFromCAMS($point['lat'], $point['lon'], $sources);
+        
+        if ($val !== null) {
+            $features[] = [
+                'type' => 'Feature',
+                'geometry' => [
+                    'type' => 'Point',
+                    'coordinates' => [$point['lon'], $point['lat']]
+                ],
+                'properties' => [
+                    'value' => round($val, 1),
+                    'pollutant' => $pollutant
+                ]
+            ];
+        }
+    }
+    
+    $result = [
+        'type' => 'FeatureCollection',
+        'features' => $features
+    ];
+    
+    // Sauvegarde dans le cache
+    file_put_contents($cache_file, json_encode($result));
+    
+    return $result;
+}
+
+// ============================================
+// Données stations (pour les marqueurs)
+// ============================================
+function getAllStationsPollutantData($stations, $jour, $dateOffset, $pollutant = 'european_aqi') {
+    $stationsData = [];
+    
+    foreach ($stations as $id => $station) {
+        $aqData = fetchAirQualityData($station['lat'], $station['lon']);
+        
+        if ($jour === 'j' && $aqData && isset($aqData['current'])) {
+            $value = $aqData['current'][$pollutant] ?? null;
+        } else {
+            $dayHourly = getHourlyForDay($aqData, $dateOffset);
+            if ($dayHourly) {
+                $values = array_filter($dayHourly[$pollutant] ?? [], fn($v) => $v !== null);
+                $value = !empty($values) ? max($values) : null;
+            } else {
+                $value = null;
+            }
+        }
+        
+        if ($value !== null) {
+            $stationsData[] = [
+                'name' => $station['nom'],
+                'lat' => $station['lat'],
+                'lon' => $station['lon'],
+                'data' => [$pollutant => $value]
+            ];
+        }
+    }
+    return $stationsData;
+}

@@ -1,0 +1,9 @@
+# Fichiers CSV
+*.csv
+
+# Dossier cache (dans Atmo_2026)
+cache/
+
+# (optionnel) ignorer tous les cache partout
+*/cache/
+*/logs

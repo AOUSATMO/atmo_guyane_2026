@@ -1,0 +1,305 @@
+/* ============================================
+   HOURLY CHARTS (CAMS)
+   ============================================ */
+.hourly-charts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+    gap: 20px;
+    margin: 20px 0;
+    align-items: stretch;
+    min-width: 0;
+}
+
+.hourly-charts-grid > * {
+    min-width: 0;
+    min-height: 500px;
+}
+
+.chart-card {
+    background: var(--bg-card);
+    border-radius: var(--radius);
+    padding: 0;
+    border: 1px solid var(--border-color);
+    overflow: hidden;
+    transition: var(--transition);
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+}
+
+.chart-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+}
+
+.hourly-chart-wrapper { 
+    padding: 20px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.chart-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 15px;
+    flex-shrink: 0;
+}
+
+.chart-header h4 {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.chart-header h4 i { color: var(--primary); }
+
+.chart-badge {
+    font-size: 0.7rem;
+    padding: 4px 10px;
+    background: var(--input-bg);
+    color: var(--text-secondary);
+    border-radius: 12px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    border: 1px solid var(--border-color);
+}
+
+.chart-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.chart-date {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+.chart-container {
+    height: 240px;
+    position: relative;
+    margin-bottom: 12px;
+    flex-shrink: 0;
+}
+
+.chart-legend-custom {
+    display: flex;
+    justify-content: center;
+    gap: 20px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-color);
+    flex-shrink: 0;
+}
+
+.legend-item {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: opacity 0.2s;
+}
+
+.legend-item:hover { opacity: 0.7; }
+.legend-item i { font-size: 0.6rem; }
+.legend-item.aqi i { color: #6366f1; }
+.legend-item.pm25 i { color: #f59e0b; }
+.legend-item.pm10 i { color: #8d4e06; }
+.legend-item.no2 i { color: #10b981; }
+.legend-item.o3 i { color: #06b6d4; }
+
+.chart-error {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+
+.chart-error i {
+    display: block;
+    font-size: 2rem;
+    margin-bottom: 10px;
+    color: var(--warning);
+}
+
+.hourly-charts-grid.bottom-row { 
+    grid-template-columns: 1fr 1fr; 
+}
+
+.station-focus {
+    background: var(--bg-card-hover);
+    border: 2px solid var(--primary);
+}
+
+.station-focus .chart-badge {
+    background: linear-gradient(135deg, var(--primary), #8e44ad);
+    color: white;
+    animation: pulse 2s infinite;
+}
+
+.chart-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 320px;
+    border: 2px dashed var(--border-color);
+    background: var(--input-bg);
+    border-radius: var(--radius);
+}
+
+.placeholder-content {
+    text-align: center;
+    color: var(--text-secondary);
+}
+
+.placeholder-content i {
+    font-size: 2.5rem;
+    display: block;
+    margin-bottom: 10px;
+}
+
+.placeholder-content span { font-size: 0.9rem; }
+
+/* ============================================
+   POLLUTION MAP
+   ============================================ */
+.my-pollution-map-wrapper {
+    background: #1a1a2e;
+    border-radius: 12px;
+    padding: 20px;
+    color: white;
+    display: flex;
+    flex-direction: column;
+    min-height: 500px;
+}
+
+.my-pollution-map-wrapper .header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 15px;
+    flex-wrap: wrap;
+    gap: 10px;
+    flex-shrink: 0;
+}
+
+.my-pollution-map-wrapper h4 {
+    margin: 0;
+    font-size: 18px;
+    color: white;
+}
+
+.my-pollution-map-wrapper .controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.my-pollution-map-wrapper select {
+    padding: 8px 12px;
+    background: #2c2c54;
+    color: white;
+    border: 1px solid #444;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.my-pollution-map-wrapper .badge {
+    background: #6c3483;
+    color: white;
+    padding: 6px 12px;
+    border-radius: 12px;
+    font-size: 13px;
+}
+
+.my-pollution-map-wrapper #pollution-map {
+    height: 400px;
+    min-height: 400px;
+    width: 100%;
+    background: #222;
+    border-radius: 8px;
+    position: relative;
+}
+
+.my-pollution-map-wrapper .legend {
+    margin-top: 15px;
+    flex-shrink: 0;
+}
+
+.my-pollution-map-wrapper .legend-gradient {
+    height: 12px;
+    border-radius: 6px;
+}
+
+.my-pollution-map-wrapper .legend-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 5px;
+    font-size: 12px;
+    color: #aaa;
+}
+
+/* ============================================
+   LEAFLET CUSTOM STYLES
+   ============================================ */
+.leaflet-popup-content-wrapper {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+}
+
+.leaflet-popup-tip {
+    background: var(--bg-card);
+}
+
+.leaflet-popup-content {
+    margin: 10px 14px;
+    font-size: 13px;
+}
+
+.station-label {
+    background: rgba(0, 0, 0, 0.8) !important;
+    border: none !important;
+    border-radius: 4px !important;
+    color: white !important;
+    font-size: 11px !important;
+    padding: 4px 8px !important;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3) !important;
+}
+
+.station-label:before {
+    border-top-color: rgba(0, 0, 0, 0.8) !important;
+}
+
+.leaflet-tooltip {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+/* ============================================
+   RESPONSIVE
+   ============================================ */
+@media (max-width: 768px) {
+    .hourly-charts-grid,
+    .hourly-charts-grid.bottom-row {
+        grid-template-columns: 1fr;
+    }
+    .chart-container { height: 200px; }
+    .hourly-charts-grid > * {
+        min-height: 400px;
+    }
+    .my-pollution-map-wrapper #pollution-map {
+        height: 300px;
+        min-height: 300px;
+    }
+}

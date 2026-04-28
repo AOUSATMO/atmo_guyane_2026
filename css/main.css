@@ -1,0 +1,15 @@
+/* css/main.css */
+@import url('base/reset.css');
+@import url('base/variables.css');
+@import url('base/animations.css');
+@import url('base/layout.css');
+@import url('components/sidebar.css');
+@import url('components/top-bar.css');
+@import url('components/weather.css');
+@import url('components/air-quality.css');
+@import url('components/charts.css');
+@import url('components/cards.css');
+@import url('components/modal.css');
+@import url('components/toast.css');
+@import url('components/mobile.css');
+@import url('utils/helpers.css');

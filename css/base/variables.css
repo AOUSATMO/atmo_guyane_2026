@@ -1,0 +1,43 @@
+/* ============================================
+   VARIABLES CSS
+   ============================================ */
+:root {
+    --primary: #6c3483;
+    --primary-hover: #229954;
+    --secondary: #1a5276;
+    --danger: #ff4b5c;
+    --warning: #f39c12;
+    --info: #3498db;
+    --success: #27ae60;
+    --radius: 16px;
+    --shadow: 0 8px 32px rgba(0,0,0,0.15);
+    --transition: all 0.3s cubic-bezier(0.4,0,0.2,1);
+}
+
+/* Dark theme */
+[data-theme="dark"] {
+    --bg-body: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+    --bg-sidebar: rgba(15,12,41,0.95);
+    --bg-card: rgba(30,30,60,0.85);
+    --bg-card-hover: rgba(40,40,80,0.95);
+    --text-primary: #ffffff;
+    --text-secondary: rgba(255,255,255,0.75);
+    --text-muted: rgba(255,255,255,0.5);
+    --border-color: rgba(255,255,255,0.1);
+    --input-bg: rgba(255,255,255,0.05);
+    --overlay: rgba(0,0,0,0.7);
+}
+
+/* Light theme */
+[data-theme="light"] {
+    --bg-body: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    --bg-sidebar: rgba(255,255,255,0.95);
+    --bg-card: rgba(255,255,255,0.95);
+    --bg-card-hover: rgba(255,255,255,1);
+    --text-primary: #2c3e50;
+    --text-secondary: #5a6c7d;
+    --text-muted: #95a5a6;
+    --border-color: rgba(0,0,0,0.08);
+    --input-bg: #f8f9fa;
+    --overlay: rgba(0,0,0,0.5);
+}
