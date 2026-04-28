@@ -107,9 +107,7 @@ $thresholds = [
     </div>
 </div>
 
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.heat/0.2.0/leaflet-heat.js"></script>
+<%-- Les scripts Leaflet sont chargés dans head.php --%>
 
 <script>
 (function() {
@@ -120,21 +118,73 @@ $thresholds = [
     const BASE_URL = <?= json_encode($baseUrl) ?>;
     const SHOW_HEATMAP = true;
 
-    console.log('BASE_URL:', BASE_URL); // Debug
+    // Exposer la map globalement pour debug console
+    window._atmoMap = null;
 
     const map = L.map('pollution-map', {
         center: [4.0, -53.0],
         zoom: 7,
         minZoom: 6,
         maxZoom: 10,
-        zoomControl: false
+        zoomControl: false,
+        preferCanvas: true
     });
+    window._atmoMap = map;
 
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        subdomains: 'abcd',
-        maxZoom: 19
-    }).addTo(map);
+    // Liste de fournisseurs de tuiles — essayés dans l'ordre
+    const tileProviders = [
+        {
+            url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+            opts: { attribution: '&copy; CARTO', subdomains: 'abcd', maxZoom: 19 }
+        },
+        {
+            url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+            opts: { attribution: '&copy; OpenStreetMap', maxZoom: 19 }
+        },
+        {
+            url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
+            opts: { attribution: '&copy; OpenStreetMap', maxZoom: 18 }
+        },
+        {
+            url: 'https://tiles.wmflabs.org/osm/{z}/{x}/{y}.png',
+            opts: { attribution: '&copy; OpenStreetMap', maxZoom: 18 }
+        }
+    ];
+
+    let currentProviderIndex = 0;
+    let activeTileLayer = null;
+
+    function tryNextTileProvider() {
+        if (currentProviderIndex >= tileProviders.length) {
+            console.error('Aucun fournisseur de tuiles disponible');
+            return;
+        }
+        const p = tileProviders[currentProviderIndex];
+        console.log('Essai tuiles:', p.url.split('/')[2]);
+
+        if (activeTileLayer) map.removeLayer(activeTileLayer);
+
+        activeTileLayer = L.tileLayer(p.url, p.opts);
+        activeTileLayer.addTo(map);
+
+        // Si erreur sur la première tuile → essayer le suivant
+        activeTileLayer.once('tileerror', function() {
+            console.warn('Fournisseur échoué:', p.url.split('/')[2]);
+            currentProviderIndex++;
+            setTimeout(tryNextTileProvider, 300);
+        });
+    }
+
+    function addTilesWhenReady() {
+        const container = document.getElementById('pollution-map');
+        if (container && container.offsetWidth > 0 && container.offsetHeight > 0) {
+            tryNextTileProvider();
+            map.invalidateSize(true);
+        } else {
+            setTimeout(addTilesWhenReady, 100);
+        }
+    }
+    addTilesWhenReady();
 
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
@@ -146,7 +196,6 @@ $thresholds = [
     async function loadGuyaneBorder() {
         try {
             const url = `${BASE_URL}/assets/geojson/guyane.geojson`;
-            console.log('Chargement contour:', url); // Debug
             const response = await fetch(url);
             if (!response.ok) throw new Error('Contour non disponible');
             const geojson = await response.json();
@@ -155,7 +204,8 @@ $thresholds = [
                 style: { color: '#00d6be', weight: 2, fillColor: 'transparent', opacity: 0.8 }
             }).addTo(map);
 
-            map.fitBounds(borderLayer.getBounds(), { padding: [20, 20] });
+            // Ne pas fitBounds ici — la map n'a pas encore sa taille réelle
+            // On le fera dans init() après invalidateSize
         } catch (e) {
             console.warn('Contour Guyane non chargé:', e);
         }
@@ -326,18 +376,28 @@ $thresholds = [
         await loadGuyaneBorder();
         await loadMapData('european_aqi');
 
-        if (document.readyState === 'complete') {
-            setTimeout(() => map.invalidateSize(), 200);
-        } else {
-            window.addEventListener('load', () => {
-                setTimeout(() => map.invalidateSize(), 200);
-            });
+        // Corriger la taille UNE seule fois, puis centrer sur la Guyane
+        let centered = false;
+        function centerOnGuyane() {
+            if (centered) return;
+            map.invalidateSize(true);
+            if (borderLayer) {
+                const bounds = borderLayer.getBounds();
+                if (bounds.isValid()) {
+                    map.fitBounds(bounds, { padding: [20, 20], maxZoom: 8 });
+                    centered = true;
+                }
+            }
         }
+
+        // Attendre que le container soit bien dimensionné
+        setTimeout(centerOnGuyane, 300);
+        setTimeout(centerOnGuyane, 800);
 
         const resizeObserver = new ResizeObserver(entries => {
             for (let entry of entries) {
                 if (entry.contentRect.width > 0 && entry.contentRect.height > 0) {
-                    map.invalidateSize();
+                    map.invalidateSize(true);
                 }
             }
         });
@@ -345,4 +405,4 @@ $thresholds = [
     })();
 
 })();
-</script>s
+</script>

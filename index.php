@@ -47,7 +47,9 @@ require_once 'includes/head.php';
                 </div>
                 
                 <!-- CARTE DE POLLUTION -->
-                <?php require_once 'includes/map/pollution_map.php'; ?>
+                <div class="chart-card">
+                    <?php require_once 'includes/map/pollution_map.php'; ?>
+                </div>
             </div>
         </section>
         <section class="hourly-aq-section">
@@ -67,7 +69,7 @@ require_once 'includes/head.php';
         <?php require_once 'includes/dashboard_grid.php'; ?>
         <?php require_once 'includes/output_panel.php'; ?>
     </main>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <!-- Chart.js et Leaflet déjà chargés dans head.php -->
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script src="js/app.js"></script>
 </body>

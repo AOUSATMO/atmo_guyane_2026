@@ -12,28 +12,34 @@ require_once __DIR__ . '/../../functions/air_quality.php';
 // ============================================
 function getAllStationsPollutantData($stations, $jour, $dateOffset, $pollutant = 'european_aqi') {
     $stationsData = [];
-    
+    $allPollutants = ['european_aqi', 'pm10', 'pm2_5', 'nitrogen_dioxide', 'ozone'];
+
     foreach ($stations as $id => $station) {
         $aqData = fetchAirQualityData($station['lat'], $station['lon']);
-        
-        if ($jour === 'j' && $aqData && isset($aqData['current'])) {
-            $value = $aqData['current'][$pollutant] ?? null;
-        } else {
-            $dayHourly = getHourlyForDay($aqData, $dateOffset);
-            if ($dayHourly) {
-                $values = array_filter($dayHourly[$pollutant] ?? [], fn($v) => $v !== null);
-                $value = !empty($values) ? max($values) : null;
+        $stationValues = [];
+
+        foreach ($allPollutants as $pol) {
+            if ($jour === 'j' && $aqData && isset($aqData['current'])) {
+                $value = $aqData['current'][$pol] ?? null;
             } else {
-                $value = null;
+                $dayHourly = getHourlyForDay($aqData, $dateOffset);
+                if ($dayHourly) {
+                    $values = array_filter($dayHourly[$pol] ?? [], fn($v) => $v !== null);
+                    $value = !empty($values) ? max($values) : null;
+                } else {
+                    $value = null;
+                }
             }
+            $stationValues[$pol] = $value;
         }
-        
-        if ($value !== null) {
+
+        // N'ajouter la station que si le polluant principal a une valeur
+        if ($stationValues[$pollutant] !== null) {
             $stationsData[] = [
                 'name' => $station['nom'],
-                'lat' => $station['lat'],
-                'lon' => $station['lon'],
-                'data' => [$pollutant => $value]
+                'lat'  => $station['lat'],
+                'lon'  => $station['lon'],
+                'data' => $stationValues,
             ];
         }
     }
@@ -60,7 +66,7 @@ try {
     $cacheAge = $cacheExists ? (time() - filemtime($cache_file)) : null;
     
     $heatmapData = ['type' => 'FeatureCollection', 'features' => []];
-    
+
     if ($cacheExists) {
         $cached = json_decode(file_get_contents($cache_file), true);
         if ($cached && isset($cached['features'])) {
@@ -70,14 +76,18 @@ try {
             ];
         }
     }
+    // Fallback : si pas de cache Python, construire une heatmap minimale depuis les stations
+    // (moins précis mais fonctionnel sans generate_heatmaps.py)
+    $useStationFallback = !$cacheExists || count($heatmapData['features']) === 0;
     
     // ============================================
     // Stations (marqueurs sur la carte)
     // ============================================
     $stationsData = getAllStationsPollutantData($stations, $jour, $dateOffset, $pollutant);
-    
+
     $stationsGeo = [];
     foreach ($stationsData as $s) {
+        $d = $s['data'];
         $stationsGeo[] = [
             'type' => 'Feature',
             'geometry' => [
@@ -85,23 +95,43 @@ try {
                 'coordinates' => [$s['lon'], $s['lat']]
             ],
             'properties' => [
-                'name' => $s['name'],
-                'value' => round($s['data'][$pollutant], 1),
-                'pollutant' => $pollutant
+                'name'      => $s['name'],
+                'value'     => round($d[$pollutant] ?? 0, 1),
+                'pollutant' => $pollutant,
+                // Toutes les valeurs pour la barre d'info au clic
+                'aqi'  => isset($d['european_aqi'])      ? round($d['european_aqi'], 0)      : null,
+                'pm25' => isset($d['pm2_5'])              ? round($d['pm2_5'], 1)              : null,
+                'pm10' => isset($d['pm10'])               ? round($d['pm10'], 1)               : null,
+                'no2'  => isset($d['nitrogen_dioxide'])   ? round($d['nitrogen_dioxide'], 1)   : null,
+                'o3'   => isset($d['ozone'])              ? round($d['ozone'], 1)              : null,
             ]
         ];
     }
     
+    // Si pas de cache Python → générer heatmap minimale depuis les stations
+    if ($useStationFallback && !empty($stationsGeo)) {
+        $fallbackFeatures = [];
+        foreach ($stationsGeo as $s) {
+            $fallbackFeatures[] = [
+                'type' => 'Feature',
+                'geometry' => $s['geometry'],
+                'properties' => ['value' => $s['properties']['value']]
+            ];
+        }
+        $heatmapData = ['type' => 'FeatureCollection', 'features' => $fallbackFeatures];
+    }
+
     // ============================================
     // Réponse JSON
     // ============================================
     echo json_encode([
-        'heatmap' => $heatmapData,
-        'stations' => $stationsGeo,
-        'pollutant' => $pollutant,
-        'jour' => $jour,
-        'dateLabel' => $dateLabel ?? '',
-        'cache_used' => $cacheExists,
+        'heatmap'           => $heatmapData,
+        'stations'          => $stationsGeo,
+        'pollutant'         => $pollutant,
+        'jour'              => $jour,
+        'dateLabel'         => $dateLabel ?? '',
+        'cache_used'        => $cacheExists && !$useStationFallback,
+        'station_fallback'  => $useStationFallback,
         'cache_age_seconds' => $cacheAge,
         'nb_heatmap_points' => count($heatmapData['features'])
     ]);

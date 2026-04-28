@@ -2,79 +2,56 @@
 require_once __DIR__ . '/../config.php';
 
 // ============================================
-// 🆕 Récupère TOUTE la grille CAMS d'un coup
+// Récupère les données CAMS pour un point précis
+// Cache par station (30 minutes)
 // ============================================
-function fetchAirQualityGrid() {
-    static $cache = null;
-    
-    // Cache mémoire dans la même requête
-    if ($cache !== null) return $cache;
-    
-    // Cache fichier 30 minutes
-    $cache_file = __DIR__ . '/../cache/air_quality_grid.json';
+function fetchAirQualityData($lat, $lon) {
+    // Clé de cache unique par coordonnées (arrondi à 2 décimales)
+    $cacheKey = round($lat, 2) . '_' . round($lon, 2);
+    $cacheKey = str_replace(['.', '-'], ['d', 'm'], $cacheKey);
+    $cache_file = __DIR__ . "/../cache/aq_station_{$cacheKey}.json";
+
     @mkdir(dirname($cache_file), 0777, true);
-    
+
+    // Cache fichier 30 minutes
     if (file_exists($cache_file) && (time() - filemtime($cache_file)) < 1800) {
-        $cache = json_decode(file_get_contents($cache_file), true);
-        return $cache;
+        return json_decode(file_get_contents($cache_file), true);
     }
-    
-    // Bounding box Guyane : sud, ouest, nord, est
-    $bbox = "1.9,-54.7,6.1,-51.4";
-    
+
     $url = "https://air-quality-api.open-meteo.com/v1/air-quality"
-         . "?latitude=4&longitude=-53"
+         . "?latitude=" . $lat
+         . "&longitude=" . $lon
          . "&current=european_aqi,pm10,pm2_5,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide,dust"
-         . "&hourly=european_aqi,pm10,pm2_5,nitrogen_dioxide,ozone"
+         . "&hourly=european_aqi,pm10,pm2_5,nitrogen_dioxide,ozone,sulphur_dioxide,dust"
          . "&timezone=America/Cayenne"
          . "&domains=cams_global"
-         . "&forecast_days=4&past_days=2"
-         . "&bounding_box=" . $bbox;
-    
+         . "&forecast_days=4&past_days=2";
+
     try {
-        $json = @file_get_contents($url);
+        $ctx = stream_context_create(['http' => ['timeout' => 15]]);
+        $json = @file_get_contents($url, false, $ctx);
         if ($json === false) return null;
-        
+
         $data = json_decode($json, true);
-        
-        // Sauvegarder dans le cache
+        if (!$data || isset($data['error'])) return null;
+
+        // Ajouter latitude/longitude pour cohérence
+        $data['latitude'] = $lat;
+        $data['longitude'] = $lon;
+
         file_put_contents($cache_file, json_encode($data));
-        
-        $cache = $data;
-        return $cache;
+        return $data;
     } catch (Exception $e) {
         return null;
     }
 }
 
 // ============================================
-// Récupère les données pour un point précis
-// (cherche la cellule la plus proche)
+// Compatibilité : alias fetchAirQualityGrid
+// (utilisé nulle part en dehors, mais garde la compatibilité)
 // ============================================
-function fetchAirQualityData($lat, $lon) {
-    $grid = fetchAirQualityGrid();
-    if (!$grid || !is_array($grid)) return null;
-    
-    // Chercher la cellule la plus proche
-    $minDist = PHP_FLOAT_MAX;
-    $closest = null;
-    
-    foreach ($grid as $cell) {
-        $cellLat = $cell['latitude'] ?? null;
-        $cellLon = $cell['longitude'] ?? null;
-        if ($cellLat === null || $cellLon === null) continue;
-        
-        // Filtrer les cellules sans données
-        if (!isset($cell['current'])) continue;
-        
-        $dist = sqrt(pow($lat - $cellLat, 2) + pow($lon - $cellLon, 2));
-        if ($dist < $minDist) {
-            $minDist = $dist;
-            $closest = $cell;
-        }
-    }
-    
-    return $closest;
+function fetchAirQualityGrid() {
+    return null; // Remplacé par fetchAirQualityData par station
 }
 
 // ============================================
