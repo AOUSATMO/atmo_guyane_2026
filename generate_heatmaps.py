@@ -38,8 +38,8 @@ LON_MIN = -54.7
 LON_MAX = -51.4
 
 # 🆕 Resolution de la matrice
-GRID_WIDTH = 200   # nb colonnes (longitude)
-GRID_HEIGHT = 160  # nb lignes (latitude)
+GRID_WIDTH = 400   # nb colonnes (longitude) — doublé pour éviter les espaces au dézoom
+GRID_HEIGHT = 320  # nb lignes (latitude)   — doublé
 
 # Age max acceptable pour le fichier dashboard
 MAX_DASHBOARD_AGE_SECONDS = 7200  # 2h
@@ -264,6 +264,93 @@ def apply_guyane_mask(matrix, grid_lons, grid_lats, prepared_polygon):
     
     return masked
 
+
+# ============================================================================
+# PIN STATIONS — Écrase les cellules proches des stations avec valeurs exactes
+# ============================================================================
+
+# Stations Atmo Guyane (coordonnées identiques à config.php)
+STATIONS = [
+    {"nom": "Cayenne",           "lat": 4.9333,  "lon": -52.3333},
+    {"nom": "Saint-Laurent",     "lat": 5.5016,  "lon": -54.0302},
+    {"nom": "Kourou",            "lat": 5.1614,  "lon": -52.6496},
+    {"nom": "Matoury",           "lat": 4.8500,  "lon": -52.3333},
+    {"nom": "Remire-Montjoly",   "lat": 4.9000,  "lon": -52.2667},
+    {"nom": "Macouria",          "lat": 4.9167,  "lon": -52.3667},
+    {"nom": "Mana",              "lat": 5.6667,  "lon": -53.7833},
+    {"nom": "Maripasoula",       "lat": 3.6500,  "lon": -54.0333},
+    {"nom": "Saint-Georges",     "lat": 3.8833,  "lon": -51.8000},
+    {"nom": "Roura",             "lat": 4.7333,  "lon": -52.3333},
+    {"nom": "Iracoubo",          "lat": 5.4833,  "lon": -53.2167},
+    {"nom": "Sinnamary",         "lat": 5.3833,  "lon": -52.9500},
+    {"nom": "Camopi",            "lat": 3.1667,  "lon": -52.3167},
+    {"nom": "Ouanary",           "lat": 4.2167,  "lon": -51.6667},
+    {"nom": "Regina",            "lat": 4.3167,  "lon": -52.1333},
+    {"nom": "Saul",              "lat": 3.6167,  "lon": -53.2000},
+    {"nom": "Grand-Santi",       "lat": 4.2667,  "lon": -54.3833},
+    {"nom": "Papaichton",        "lat": 3.8000,  "lon": -54.1333},
+    {"nom": "Awala-Yalimapo",    "lat": 5.7333,  "lon": -53.9167},
+    {"nom": "Apatou",            "lat": 5.1500,  "lon": -54.3333},
+]
+
+
+def find_closest_cell_value(station_lat, station_lon, cells_data, pollutant, jour):
+    """Trouve la valeur exacte CAMS pour une station depuis dashboard_data."""
+    min_dist = float("inf")
+    closest_value = None
+
+    for cell in cells_data:
+        clat = cell.get("latitude")
+        clon = cell.get("longitude")
+        if clat is None or clon is None:
+            continue
+        dist = ((station_lat - clat) ** 2 + (station_lon - clon) ** 2) ** 0.5
+        if dist < min_dist:
+            min_dist = dist
+            value = get_value_for_jour(cell, pollutant, jour)
+            if value is not None:
+                closest_value = value
+
+    return closest_value
+
+
+def pin_station_values(masked_matrix, grid_lons, grid_lats, cells_data, pollutant, jour):
+    """
+    Écrase les cellules de la grille proches des stations avec leurs valeurs
+    exactes depuis dashboard_data — garantit cohérence widget ↔ carte.
+    Rayon de pinning : 2 cellules autour de chaque station.
+    """
+    cell_lat_size = (LAT_MAX - LAT_MIN) / (GRID_HEIGHT - 1)
+    cell_lon_size = (LON_MAX - LON_MIN) / (GRID_WIDTH  - 1)
+    PIN_RADIUS = 2  # cellules autour du centre de la station
+
+    pinned = 0
+    for station in STATIONS:
+        slat = station["lat"]
+        slon = station["lon"]
+
+        # Valeur exacte de la cellule CAMS la plus proche
+        exact_value = find_closest_cell_value(slat, slon, cells_data, pollutant, jour)
+        if exact_value is None:
+            continue
+
+        # Indice de la cellule de grille la plus proche
+        col = int(round((slon - LON_MIN) / cell_lon_size))
+        row = int(round((slat - LAT_MIN) / cell_lat_size))
+
+        # Écraser dans un rayon de PIN_RADIUS cellules
+        for dr in range(-PIN_RADIUS, PIN_RADIUS + 1):
+            for dc in range(-PIN_RADIUS, PIN_RADIUS + 1):
+                r = row + dr
+                c = col + dc
+                if 0 <= r < GRID_HEIGHT and 0 <= c < GRID_WIDTH:
+                    if masked_matrix[r][c] is not None:  # seulement dans le masque Guyane
+                        masked_matrix[r][c] = round(float(exact_value), 2)
+                        pinned += 1
+
+    log(f"Pinning stations: {pinned} cellules ecrasees avec valeurs exactes", "OK")
+    return masked_matrix
+
 # ============================================================================
 # SAUVEGARDE
 # ============================================================================
@@ -387,7 +474,10 @@ def main():
             
             # Application du masque Guyane
             masked = apply_guyane_mask(matrix, grid_lons, grid_lats, guyane_polygon)
-            
+
+            # Pinning stations — valeurs exactes CAMS sur les cellules stations
+            masked = pin_station_values(masked, grid_lons, grid_lats, cams_data, pollutant, jour)
+
             # Sauvegarde
             if save_matrix_json(masked, matrix, pollutant, jour):
                 files_created += 1

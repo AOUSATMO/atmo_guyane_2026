@@ -98,7 +98,23 @@ $thresholds = [
     </div>
 </div>
 
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+.grid-tooltip {
+    background: rgba(15, 15, 30, 0.92);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 6px;
+    color: #fff;
+    font-size: 13px;
+    padding: 6px 10px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+    pointer-events: none;
+}
+.grid-tooltip strong {
+    color: #a5b4fc;
+    display: block;
+    margin-bottom: 2px;
+}
+</style>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
 <script>
@@ -291,7 +307,7 @@ $thresholds = [
                 const h = data.heatmap.resolution.height;
                 const values = data.heatmap.values;
 
-                // Taille d'une cellule
+                // Taille exacte d'une cellule — pas d'overlap
                 const cellLatSize = (bbox.lat_max - bbox.lat_min) / (h - 1);
                 const cellLonSize = (bbox.lon_max - bbox.lon_min) / (w - 1);
 
@@ -307,7 +323,7 @@ $thresholds = [
                         const lat = bbox.lat_min + (row / (h - 1)) * (bbox.lat_max - bbox.lat_min);
                         const lon = bbox.lon_min + (col / (w - 1)) * (bbox.lon_max - bbox.lon_min);
 
-                        // Bounds du rectangle (cellule)
+                        // Bounds exacts de la cellule
                         const halfLat = cellLatSize / 2;
                         const halfLon = cellLonSize / 2;
                         const bounds = [
@@ -317,14 +333,33 @@ $thresholds = [
 
                         // 🆕 Couleur Atmo selon la VRAIE valeur
                         const color = getValueColor(value, pollutant);
+                        const pollutantInfo = <?= json_encode($pollutantOptions) ?>[pollutant];
+                        const unit = pollutantInfo ? pollutantInfo.unit : '';
+                        const label = pollutantInfo ? pollutantInfo.name : pollutant;
 
-                        L.rectangle(bounds, {
+                        const rect = L.rectangle(bounds, {
                             color: 'transparent',
                             fillColor: color,
                             fillOpacity: 0.65,
                             weight: 0,
-                            interactive: false  // Pas de clic = meilleure perf
-                        }).addTo(heatLayer);
+                            interactive: true
+                        });
+
+                        // Tooltip au survol
+                        rect.bindTooltip(
+                            `<strong>${label}</strong><br>${value.toFixed(1)} ${unit}`,
+                            { sticky: true, opacity: 0.9, className: 'grid-tooltip' }
+                        );
+
+                        // Highlight au survol
+                        rect.on('mouseover', function() {
+                            this.setStyle({ fillOpacity: 0.95, weight: 1, color: '#fff' });
+                        });
+                        rect.on('mouseout', function() {
+                            this.setStyle({ fillOpacity: 0.65, weight: 0, color: 'transparent' });
+                        });
+
+                        rect.addTo(heatLayer);
 
                         nbDrawn++;
                     }
@@ -428,12 +463,20 @@ $thresholds = [
         setTimeout(centerOnGuyane, 300);
         setTimeout(centerOnGuyane, 800);
 
-        const resizeObserver = new ResizeObserver(entries => {
-            for (let entry of entries) {
-                if (entry.contentRect.width > 0 && entry.contentRect.height > 0) {
+        // ResizeObserver avec debounce pour éviter les conflits pendant le zoom
+        let resizeTimer = null;
+        let userZooming = false;
+
+        map.on('zoomstart', () => { userZooming = true; });
+        map.on('zoomend',   () => { userZooming = false; });
+
+        const resizeObserver = new ResizeObserver(() => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                if (!userZooming) {
                     map.invalidateSize(true);
                 }
-            }
+            }, 150);
         });
         resizeObserver.observe(document.getElementById('pollution-map'));
     })();
