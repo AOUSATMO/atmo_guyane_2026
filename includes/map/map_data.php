@@ -7,8 +7,7 @@ require_once __DIR__ . '/../../config.php';
 require_once __DIR__ . '/../../functions/air_quality.php';
 
 // ============================================
-// 🆕 Fonction qui récupère les valeurs pour chaque station
-// (était dans map_interpolation.php, on la remet ici)
+// Récupère les valeurs pour chaque station
 // ============================================
 function getAllStationsPollutantData($stations, $jour, $dateOffset, $pollutant = 'european_aqi') {
     $stationsData = [];
@@ -33,7 +32,6 @@ function getAllStationsPollutantData($stations, $jour, $dateOffset, $pollutant =
             $stationValues[$pol] = $value;
         }
 
-        // N'ajouter la station que si le polluant principal a une valeur
         if ($stationValues[$pollutant] !== null) {
             $stationsData[] = [
                 'name' => $station['nom'],
@@ -52,34 +50,47 @@ function getAllStationsPollutantData($stations, $jour, $dateOffset, $pollutant =
 try {
     $pollutant = $_GET['pollutant'] ?? 'european_aqi';
     $jour = $_GET['jour'] ?? 'j';
-    
+
     $joursValides = ['j_1', 'j', 'j1', 'j2', 'j3'];
     if (!in_array($jour, $joursValides)) $jour = 'j';
-    
+
     $dateOffset = ['j_1' => -1, 'j' => 0, 'j1' => 1, 'j2' => 2, 'j3' => 3][$jour];
-    
+
     // ============================================
-    // Lecture du cache heatmap (généré par Python)
+    // 🆕 Lecture du cache heatmap (format Matrix)
     // ============================================
     $cache_file = __DIR__ . "/../../cache/heatmap_{$pollutant}_{$jour}.json";
     $cacheExists = file_exists($cache_file);
     $cacheAge = $cacheExists ? (time() - filemtime($cache_file)) : null;
-    
-    $heatmapData = ['type' => 'FeatureCollection', 'features' => []];
+
+    $heatmapData = null;
+    $useStationFallback = false;
 
     if ($cacheExists) {
         $cached = json_decode(file_get_contents($cache_file), true);
-        if ($cached && isset($cached['features'])) {
-            $heatmapData = [
-                'type' => 'FeatureCollection',
-                'features' => $cached['features']
-            ];
+        
+        // 🆕 Détecte le format (Matrix ou GeoJSON pour rétrocompatibilité)
+        if ($cached && isset($cached['type'])) {
+            if ($cached['type'] === 'Matrix') {
+                // ✅ Nouveau format matrice
+                $heatmapData = $cached;
+            } elseif ($cached['type'] === 'FeatureCollection') {
+                // 🛡️ Ancien format (rétrocompatibilité)
+                $heatmapData = $cached;
+            }
         }
     }
-    // Fallback : si pas de cache Python, construire une heatmap minimale depuis les stations
-    // (moins précis mais fonctionnel sans generate_heatmaps.py)
-    $useStationFallback = !$cacheExists || count($heatmapData['features']) === 0;
-    
+
+    // Si rien trouvé, on prépare un fallback
+    if ($heatmapData === null) {
+        $heatmapData = [
+            'type' => 'Matrix',
+            'values' => [],
+            'resolution' => ['width' => 0, 'height' => 0]
+        ];
+        $useStationFallback = true;
+    }
+
     // ============================================
     // Stations (marqueurs sur la carte)
     // ============================================
@@ -98,7 +109,6 @@ try {
                 'name'      => $s['name'],
                 'value'     => round($d[$pollutant] ?? 0, 1),
                 'pollutant' => $pollutant,
-                // Toutes les valeurs pour la barre d'info au clic
                 'aqi'  => isset($d['european_aqi'])      ? round($d['european_aqi'], 0)      : null,
                 'pm25' => isset($d['pm2_5'])              ? round($d['pm2_5'], 1)              : null,
                 'pm10' => isset($d['pm10'])               ? round($d['pm10'], 1)               : null,
@@ -107,18 +117,17 @@ try {
             ]
         ];
     }
-    
-    // Si pas de cache Python → générer heatmap minimale depuis les stations
-    if ($useStationFallback && !empty($stationsGeo)) {
-        $fallbackFeatures = [];
-        foreach ($stationsGeo as $s) {
-            $fallbackFeatures[] = [
-                'type' => 'Feature',
-                'geometry' => $s['geometry'],
-                'properties' => ['value' => $s['properties']['value']]
-            ];
-        }
-        $heatmapData = ['type' => 'FeatureCollection', 'features' => $fallbackFeatures];
+
+    // ============================================
+    // Calcul du nombre de points heatmap (selon format)
+    // ============================================
+    $nbHeatmapPoints = 0;
+    if (isset($heatmapData['stats']['nb_valid_cells'])) {
+        // Format Matrix
+        $nbHeatmapPoints = $heatmapData['stats']['nb_valid_cells'];
+    } elseif (isset($heatmapData['features'])) {
+        // Ancien format
+        $nbHeatmapPoints = count($heatmapData['features']);
     }
 
     // ============================================
@@ -133,9 +142,10 @@ try {
         'cache_used'        => $cacheExists && !$useStationFallback,
         'station_fallback'  => $useStationFallback,
         'cache_age_seconds' => $cacheAge,
-        'nb_heatmap_points' => count($heatmapData['features'])
+        'nb_heatmap_points' => $nbHeatmapPoints,
+        'heatmap_format'    => $heatmapData['type'] ?? 'unknown'
     ]);
-    
+
 } catch (Exception $e) {
     http_response_code(500);
     echo json_encode([

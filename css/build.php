@@ -16,6 +16,7 @@ $files = [
     'components/toast.css',
     'components/mobile.css',
     'utils/helpers.css',
+    'components/atmo_colors.css'
 ];
 
 foreach ($files as $file) {

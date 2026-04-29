@@ -1,0 +1,143 @@
+/* ============================================
+   PALETTE OFFICIELLE ATMO FRANCE
+   ============================================ */
+
+:root {
+    --atmo-bon: #50F0E6;
+    --atmo-moyen: #50CCAA;
+    --atmo-degrade: #F0E641;
+    --atmo-mauvais: #FF5050;
+    --atmo-tres-mauvais: #960032;
+    --atmo-extreme: #872181;
+    --atmo-indispo: #DDDDDD;
+    --atmo-evenement: #888888;
+}
+
+/* ============================================
+   CLASSES NIVEAUX (texte de couleur)
+   ============================================ */
+
+.aq-bon          { color: var(--atmo-bon) !important; }
+.aq-moyen        { color: var(--atmo-moyen) !important; }
+.aq-degrade      { color: var(--atmo-degrade) !important; }
+.aq-mauvais      { color: var(--atmo-mauvais) !important; }
+.aq-tres-mauvais { color: var(--atmo-tres-mauvais) !important; }
+.aq-extreme      { color: var(--atmo-extreme) !important; }
+.aq-indispo      { color: var(--atmo-indispo) !important; }
+
+/* ============================================
+   BADGES (fond coloré + texte adapté)
+   ============================================ */
+
+.aq-badge-bon {
+    background: var(--atmo-bon);
+    color: #003D3D;
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 12px;
+    display: inline-block;
+}
+
+.aq-badge-moyen {
+    background: var(--atmo-moyen);
+    color: white;
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 12px;
+    display: inline-block;
+}
+
+.aq-badge-degrade {
+    background: var(--atmo-degrade);
+    color: #4D4400;
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 12px;
+    display: inline-block;
+}
+
+.aq-badge-mauvais {
+    background: var(--atmo-mauvais);
+    color: white;
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 12px;
+    display: inline-block;
+}
+
+.aq-badge-tres-mauvais {
+    background: var(--atmo-tres-mauvais);
+    color: white;
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 12px;
+    display: inline-block;
+}
+
+.aq-badge-extreme {
+    background: var(--atmo-extreme);
+    color: white;
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 12px;
+    display: inline-block;
+}
+
+.aq-badge-indispo {
+    background: var(--atmo-indispo);
+    color: #555;
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 12px;
+    display: inline-block;
+}
+
+/* ============================================
+   LÉGENDE CARTE (style Atmo)
+   ============================================ */
+
+.legend {
+    margin-top: 15px;
+    padding: 8px 12px;
+}
+
+.legend-gradient {
+    height: 14px;
+    border-radius: 7px;
+    border: 1px solid rgba(255,255,255,0.1);
+}
+
+.legend-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 5px;
+    font-size: 11px;
+    color: #aaa;
+    font-weight: 500;
+    cursor: default;
+}
+
+.legend-labels span {
+    flex: 1;
+    text-align: center;
+}
+
+.legend-labels span:first-child { text-align: left; }
+.legend-labels span:last-child { text-align: right; }
+
+/* ============================================
+   ANCIENNES CLASSES (rétrocompatibilité)
+   Pour ne pas casser ce qui existe déjà
+   ============================================ */
+
+.aq-good       { color: var(--atmo-bon) !important; }
+.aq-fair       { color: var(--atmo-moyen) !important; }
+.aq-moderate   { color: var(--atmo-degrade) !important; }
+.aq-poor       { color: var(--atmo-mauvais) !important; }
+.aq-verypoor   { color: var(--atmo-tres-mauvais) !important; }
+
+.aq-badge-good { background: var(--atmo-bon); color: #003D3D; padding: 4px 12px; border-radius: 12px; display: inline-block; font-weight: 600; }
+.aq-badge-fair { background: var(--atmo-moyen); color: white; padding: 4px 12px; border-radius: 12px; display: inline-block; font-weight: 600; }
+.aq-badge-moderate { background: var(--atmo-degrade); color: #4D4400; padding: 4px 12px; border-radius: 12px; display: inline-block; font-weight: 600; }
+.aq-badge-poor { background: var(--atmo-mauvais); color: white; padding: 4px 12px; border-radius: 12px; display: inline-block; font-weight: 600; }
+.aq-badge-verypoor { background: var(--atmo-tres-mauvais); color: white; padding: 4px 12px; border-radius: 12px; display: inline-block; font-weight: 600; }

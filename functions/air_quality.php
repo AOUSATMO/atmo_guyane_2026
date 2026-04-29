@@ -1,21 +1,123 @@
 <?php
 require_once __DIR__ . '/../config.php';
 
-// ============================================
-// Récupère les données CAMS pour un point précis
-// Cache par station (30 minutes)
-// ============================================
+// ============================================================================
+// 🆕 CONFIGURATION DU CACHE DASHBOARD
+// ============================================================================
+define('DASHBOARD_DATA_FILE', __DIR__ . '/../cache/dashboard_data.json');
+define('DASHBOARD_MAX_AGE_SECONDS', 7200); // 2h max (cron tourne chaque heure)
+
+// ============================================================================
+// 🆕 NOUVELLE FONCTION : Charge le JSON dashboard (1 seule fois par requête)
+// ============================================================================
+function loadDashboardData() {
+    static $cache = null;
+    static $alreadyTried = false;
+    
+    // Cache statique : on ne lit le fichier qu'une fois par requête PHP
+    if ($alreadyTried) return $cache;
+    $alreadyTried = true;
+    
+    // Le fichier existe-t-il ?
+    if (!file_exists(DASHBOARD_DATA_FILE)) {
+        return null;
+    }
+    
+    // Est-il trop vieux ?
+    $age = time() - filemtime(DASHBOARD_DATA_FILE);
+    if ($age > DASHBOARD_MAX_AGE_SECONDS) {
+        return null;
+    }
+    
+    // Lecture du fichier
+    $content = @file_get_contents(DASHBOARD_DATA_FILE);
+    if ($content === false) return null;
+    
+    $data = json_decode($content, true);
+    if (!$data || !isset($data['cells']) || !is_array($data['cells'])) {
+        return null;
+    }
+    
+    $cache = $data;
+    return $cache;
+}
+
+// ============================================================================
+// 🆕 NOUVELLE FONCTION : Trouve la cellule CAMS la plus proche d'un point
+// ============================================================================
+function findClosestCell($lat, $lon, $cells, $maxDistanceDeg = 1.0) {
+    $minDist = PHP_FLOAT_MAX;
+    $closest = null;
+    
+    foreach ($cells as $cell) {
+        $cellLat = $cell['latitude'] ?? null;
+        $cellLon = $cell['longitude'] ?? null;
+        
+        if ($cellLat === null || $cellLon === null) continue;
+        
+        // Distance euclidienne (suffisante pour de petites zones)
+        $dist = sqrt(pow($lat - $cellLat, 2) + pow($lon - $cellLon, 2));
+        
+        if ($dist < $minDist) {
+            $minDist = $dist;
+            $closest = $cell;
+        }
+    }
+    
+    // Si la cellule la plus proche est trop loin, on retourne null
+    if ($minDist > $maxDistanceDeg) {
+        return null;
+    }
+    
+    return $closest;
+}
+
+// ============================================================================
+// ✏️ MODIFIÉ : Récupère les données AQ pour un point
+// (utilise le JSON dashboard en priorité, fallback API si nécessaire)
+// ============================================================================
 function fetchAirQualityData($lat, $lon) {
-    // Clé de cache unique par coordonnées (arrondi à 2 décimales)
+    // 🆕 ÉTAPE 1 : Essayer le cache dashboard (rapide, 0 appel API)
+    $dashboard = loadDashboardData();
+    
+    if ($dashboard !== null) {
+        $cell = findClosestCell($lat, $lon, $dashboard['cells']);
+        
+        if ($cell !== null) {
+            // ✅ Données trouvées dans le cache, on retourne
+            // Note : on garde le format compatible avec le reste du code
+            return [
+                'latitude' => $cell['latitude'] ?? $lat,
+                'longitude' => $cell['longitude'] ?? $lon,
+                'current' => $cell['current'] ?? [],
+                'hourly' => $cell['hourly'] ?? [],
+                '_source' => 'dashboard_cache' // pour debug si besoin
+            ];
+        }
+    }
+    
+    // 🛡️ ÉTAPE 2 : FALLBACK — JSON manquant/trop vieux/cellule trop loin
+    // → on retombe sur l'ancien comportement (appel API direct)
+    return fetchAirQualityDataFromAPI($lat, $lon);
+}
+
+// ============================================================================
+// 🆕 ANCIENNE LOGIQUE : Appel API direct (gardée comme fallback de sécurité)
+// ============================================================================
+function fetchAirQualityDataFromAPI($lat, $lon) {
+    // Cache fichier par station (30 min) - sécurité supplémentaire
     $cacheKey = round($lat, 2) . '_' . round($lon, 2);
     $cacheKey = str_replace(['.', '-'], ['d', 'm'], $cacheKey);
     $cache_file = __DIR__ . "/../cache/aq_station_{$cacheKey}.json";
 
     @mkdir(dirname($cache_file), 0777, true);
 
-    // Cache fichier 30 minutes
     if (file_exists($cache_file) && (time() - filemtime($cache_file)) < 1800) {
-        return json_decode(file_get_contents($cache_file), true);
+        $cached = json_decode(file_get_contents($cache_file), true);
+        if ($cached) {
+            $cached['_source'] = 'api_station_cache';
+            return $cached;
+        }
     }
 
     $url = "https://air-quality-api.open-meteo.com/v1/air-quality"
@@ -35,9 +137,9 @@ function fetchAirQualityData($lat, $lon) {
         $data = json_decode($json, true);
         if (!$data || isset($data['error'])) return null;
 
-        // Ajouter latitude/longitude pour cohérence
         $data['latitude'] = $lat;
         $data['longitude'] = $lon;
+        $data['_source'] = 'api_direct';
 
         file_put_contents($cache_file, json_encode($data));
         return $data;
@@ -46,37 +148,58 @@ function fetchAirQualityData($lat, $lon) {
     }
 }
 
-// ============================================
-// Compatibilité : alias fetchAirQualityGrid
-// (utilisé nulle part en dehors, mais garde la compatibilité)
-// ============================================
+// ============================================================================
+// Compatibilité : alias fetchAirQualityGrid (gardé)
+// ============================================================================
 function fetchAirQualityGrid() {
-    return null; // Remplacé par fetchAirQualityData par station
+    return null;
 }
 
-// ============================================
-// Le reste de tes fonctions reste IDENTIQUE
-// (getAqiClass, getPollutantLabels, etc.)
-// ============================================
+// ============================================================================
+// FONCTIONS EXISTANTES INCHANGÉES (déjà compatibles avec le nouveau format)
+// ============================================================================
 
 function getAqiClass($aqi) {
-    if ($aqi <= 20) return ['class' => 'aq-good', 'text' => 'Bon', 'desc' => 'La qualité de l\'air est satisfaisante. La pollution pose peu ou pas de risque.'];
-    if ($aqi <= 40) return ['class' => 'aq-fair', 'text' => 'Moyen', 'desc' => 'La qualité de l\'air est acceptable. Cependant, certains polluants peuvent poser un problème de santé modéré pour un très petit nombre de personnes.'];
-    if ($aqi <= 60) return ['class' => 'aq-moderate', 'text' => 'Modéré', 'desc' => 'Les personnes sensibles peuvent ressentir des effets sur la santé. Le grand public n\'est pas susceptible d\'être affecté.'];
-    if ($aqi <= 80) return ['class' => 'aq-poor', 'text' => 'Mauvais', 'desc' => 'Tout le monde peut commencer à ressentir des effets sur la santé. Les groupes sensibles peuvent ressentir des effets plus graves.'];
-    if ($aqi <= 100) return ['class' => 'aq-verypoor', 'text' => 'Très mauvais', 'desc' => 'Alerte sanitaire : tout le monde peut ressentir des effets plus graves sur la santé.'];
-    return ['class' => 'aq-extreme', 'text' => 'Extrême', 'desc' => 'Alerte sanitaire d\'urgence. L\'ensemble de la population est susceptible d\'être affectée.'];
+    if ($aqi <= 20) return [
+        'class' => 'aq-bon',
+        'text' => 'Bon',
+        'desc' => 'La qualité de l\'air est satisfaisante. La pollution ne pose pas de risque pour la santé.'
+    ];
+    if ($aqi <= 40) return [
+        'class' => 'aq-moyen',
+        'text' => 'Moyen',
+        'desc' => 'La qualité de l\'air est acceptable. Quelques effets sur la santé pour les personnes très sensibles.'
+    ];
+    if ($aqi <= 60) return [
+        'class' => 'aq-degrade',
+        'text' => 'Dégradé',
+        'desc' => 'Les personnes sensibles peuvent ressentir des effets sur la santé. Le grand public n\'est généralement pas affecté.'
+    ];
+    if ($aqi <= 80) return [
+        'class' => 'aq-mauvais',
+        'text' => 'Mauvais',
+        'desc' => 'Tout le monde peut ressentir des effets sur la santé. Les groupes sensibles peuvent ressentir des effets plus graves.'
+    ];
+    if ($aqi <= 100) return [
+        'class' => 'aq-tres-mauvais',
+        'text' => 'Très mauvais',
+        'desc' => 'Alerte sanitaire : tout le monde peut ressentir des effets graves sur la santé.'
+    ];
+    return [
+        'class' => 'aq-extreme',
+        'text' => 'Extrêmement mauvais',
+        'desc' => 'Alerte sanitaire d\'urgence. L\'ensemble de la population est affectée.'
+    ];
 }
 
 function getAqiBadgeClass($aqi) {
-    if ($aqi <= 20) return 'aq-badge-good';
-    if ($aqi <= 40) return 'aq-badge-fair';
-    if ($aqi <= 60) return 'aq-badge-moderate';
-    if ($aqi <= 80) return 'aq-badge-poor';
-    if ($aqi <= 100) return 'aq-badge-verypoor';
+    if ($aqi <= 20) return 'aq-badge-bon';
+    if ($aqi <= 40) return 'aq-badge-moyen';
+    if ($aqi <= 60) return 'aq-badge-degrade';
+    if ($aqi <= 80) return 'aq-badge-mauvais';
+    if ($aqi <= 100) return 'aq-badge-tres-mauvais';
     return 'aq-badge-extreme';
 }
-
 function getPollutantLabels() {
     return [
         'pm10' => ['name' => 'PM10', 'unit' => 'μg/m³', 'icon' => 'fa-smog'],

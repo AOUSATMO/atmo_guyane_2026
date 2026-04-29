@@ -1,16 +1,11 @@
 <?php
-// Détecte si on est appelé directement ou inclus
 $isDirectCall = basename($_SERVER['SCRIPT_NAME']) === 'pollution_map.php';
 
 if ($isDirectCall) {
-    // Appel direct : remonte de 2 niveaux depuis includes/map/
     $baseUrl = rtrim(dirname($_SERVER['SCRIPT_NAME'], 2), '\/');
-
-    // Récupère les paramètres URL
     $jour = $_GET['jour'] ?? 'j';
     $stationName = $_GET['station'] ?? 'Station';
 } else {
-    // Inclus depuis index.php : utilise le SCRIPT_NAME du parent
     $baseUrl = rtrim(dirname($_SERVER['SCRIPT_NAME']), '\/');
 }
 
@@ -34,12 +29,13 @@ $pollutantOptions = [
     'ozone' => ['name' => 'O₃', 'unit' => 'μg/m³', 'color' => '#06b6d4'],
 ];
 
+// 🆕 SEUILS OFFICIELS ATMO FRANCE
 $thresholds = [
     'european_aqi' => [20, 40, 60, 80, 100],
-    'pm10' => [20, 40, 70, 100, 150],
-    'pm2_5' => [10, 20, 35, 50, 75],
-    'nitrogen_dioxide' => [40, 80, 120, 200],
-    'ozone' => [60, 100, 140, 180, 240]
+    'pm10' => [20, 40, 50, 100, 150],
+    'pm2_5' => [10, 20, 25, 50, 75],
+    'nitrogen_dioxide' => [40, 90, 120, 230, 340],
+    'ozone' => [50, 100, 130, 240, 380]
 ];
 ?>
 
@@ -66,12 +62,7 @@ $thresholds = [
 
     <div class="legend">
         <div class="legend-gradient" id="legend-gradient"></div>
-        <div class="legend-labels" id="legend-labels">
-            <span>Faible</span>
-            <span>Modéré</span>
-            <span>Élevé</span>
-            <span>Extrême</span>
-        </div>
+        <div class="legend-labels" id="legend-labels"></div>
     </div>
 
     <!-- STATION INFO BAR -->
@@ -107,7 +98,8 @@ $thresholds = [
     </div>
 </div>
 
-<%-- Les scripts Leaflet sont chargés dans head.php --%>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
 <script>
 (function() {
@@ -118,7 +110,28 @@ $thresholds = [
     const BASE_URL = <?= json_encode($baseUrl) ?>;
     const SHOW_HEATMAP = true;
 
-    // Exposer la map globalement pour debug console
+    // 🆕 PALETTE OFFICIELLE ATMO FRANCE
+    const ATMO_COLORS = {
+        bon: '#50F0E6',
+        moyen: '#50CCAA',
+        degrade: '#F0E641',
+        mauvais: '#FF5050',
+        tresMauvais: '#960032',
+        extreme: '#872181',
+        indispo: '#DDDDDD'
+    };
+
+    const ATMO_SCALE = [
+        ATMO_COLORS.bon,
+        ATMO_COLORS.moyen,
+        ATMO_COLORS.degrade,
+        ATMO_COLORS.mauvais,
+        ATMO_COLORS.tresMauvais,
+        ATMO_COLORS.extreme
+    ];
+
+    const ATMO_LABELS = ['Bon', 'Moyen', 'Dégradé', 'Mauvais', 'Très mauvais', 'Extrême'];
+
     window._atmoMap = null;
 
     const map = L.map('pollution-map', {
@@ -131,7 +144,6 @@ $thresholds = [
     });
     window._atmoMap = map;
 
-    // Liste de fournisseurs de tuiles — essayés dans l'ordre
     const tileProviders = [
         {
             url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
@@ -140,14 +152,6 @@ $thresholds = [
         {
             url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
             opts: { attribution: '&copy; OpenStreetMap', maxZoom: 19 }
-        },
-        {
-            url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
-            opts: { attribution: '&copy; OpenStreetMap', maxZoom: 18 }
-        },
-        {
-            url: 'https://tiles.wmflabs.org/osm/{z}/{x}/{y}.png',
-            opts: { attribution: '&copy; OpenStreetMap', maxZoom: 18 }
         }
     ];
 
@@ -155,21 +159,12 @@ $thresholds = [
     let activeTileLayer = null;
 
     function tryNextTileProvider() {
-        if (currentProviderIndex >= tileProviders.length) {
-            console.error('Aucun fournisseur de tuiles disponible');
-            return;
-        }
+        if (currentProviderIndex >= tileProviders.length) return;
         const p = tileProviders[currentProviderIndex];
-        console.log('Essai tuiles:', p.url.split('/')[2]);
-
         if (activeTileLayer) map.removeLayer(activeTileLayer);
-
         activeTileLayer = L.tileLayer(p.url, p.opts);
         activeTileLayer.addTo(map);
-
-        // Si erreur sur la première tuile → essayer le suivant
         activeTileLayer.once('tileerror', function() {
-            console.warn('Fournisseur échoué:', p.url.split('/')[2]);
             currentProviderIndex++;
             setTimeout(tryNextTileProvider, 300);
         });
@@ -203,32 +198,23 @@ $thresholds = [
             borderLayer = L.geoJSON(geojson, {
                 style: { color: '#00d6be', weight: 2, fillColor: 'transparent', opacity: 0.8 }
             }).addTo(map);
-
-            // Ne pas fitBounds ici — la map n'a pas encore sa taille réelle
-            // On le fera dans init() après invalidateSize
         } catch (e) {
             console.warn('Contour Guyane non chargé:', e);
         }
     }
 
-    function getColorScale(pollutant) {
-        const scales = {
-            'european_aqi': ['#2ecc71', '#f1c40f', '#e67e22', '#e74c3c', '#8e44ad', '#5b2c6f'],
-            'pm10': ['#2ecc71', '#f1c40f', '#e67e22', '#e74c3c', '#8e44ad'],
-            'pm2_5': ['#2ecc71', '#f1c40f', '#e67e22', '#e74c3c', '#8e44ad'],
-            'nitrogen_dioxide': ['#2ecc71', '#f1c40f', '#e67e22', '#e74c3c'],
-            'ozone': ['#2ecc71', '#f1c40f', '#e67e22', '#e74c3c', '#8e44ad']
-        };
-        return scales[pollutant] || scales['european_aqi'];
-    }
-
+    // 🆕 Retourne la couleur Atmo selon la valeur et le polluant
     function getValueColor(value, pollutant) {
-        const t = POLLUTANT_THRESHOLDS[pollutant] || POLLUTANT_THRESHOLDS['european_aqi'];
-        const colors = getColorScale(pollutant);
-        for (let i = 0; i < t.length; i++) {
-            if (value <= t[i]) return colors[i];
+        if (value === null || value === undefined || isNaN(value)) {
+            return ATMO_COLORS.indispo;
         }
-        return colors[colors.length - 1];
+
+        const t = POLLUTANT_THRESHOLDS[pollutant] || POLLUTANT_THRESHOLDS['european_aqi'];
+
+        for (let i = 0; i < t.length; i++) {
+            if (value <= t[i]) return ATMO_SCALE[i];
+        }
+        return ATMO_SCALE[5]; // Extrême
     }
 
     function showLoader(text) {
@@ -263,7 +249,7 @@ $thresholds = [
         document.getElementById('station-info-no2').textContent = station.properties.no2 ?? '--';
         document.getElementById('station-info-o3').textContent = station.properties.o3 ?? '--';
 
-        const aqiValue = parseInt(station.properties.aqi);
+        const aqiValue = parseFloat(station.properties.aqi);
         const aqiEl = document.getElementById('station-info-aqi');
         if (!isNaN(aqiValue)) {
             aqiEl.style.color = getValueColor(aqiValue, 'european_aqi');
@@ -280,7 +266,6 @@ $thresholds = [
     async function loadMapData(pollutant = 'european_aqi') {
         showLoader('Chargement...');
         const url = `${BASE_URL}/includes/map/map_data.php?pollutant=${encodeURIComponent(pollutant)}&jour=${encodeURIComponent(CURRENT_JOUR)}`;
-        console.log('Chargement données:', url); // Debug
 
         try {
             const response = await fetch(url);
@@ -290,29 +275,68 @@ $thresholds = [
             const data = JSON.parse(text);
             if (data.error) throw new Error(data.message || 'Erreur serveur');
 
-            console.log('Cache:', data.cache_used, 'Points:', data.heatmap?.features?.length || 0);
+            console.log('Format:', data.heatmap_format, '| Cache:', data.cache_used, '| Points:', data.nb_heatmap_points);
 
             if (heatLayer) { map.removeLayer(heatLayer); heatLayer = null; }
             if (stationsLayer) { map.removeLayer(stationsLayer); stationsLayer = null; }
             currentStationsData = [];
             hideStationInfo();
 
-            if (SHOW_HEATMAP && data.heatmap?.features?.length > 0) {
-                const thresholds = POLLUTANT_THRESHOLDS[pollutant] || POLLUTANT_THRESHOLDS['european_aqi'];
-                const maxRef = thresholds[thresholds.length - 1] || 100;
+            // ============================================
+            // 🆕 HEATMAP - RECTANGLES COLORÉS ATMO (pas Leaflet.heat)
+            // ============================================
+            if (SHOW_HEATMAP && data.heatmap?.type === 'Matrix' && data.heatmap.values?.length > 0) {
+                const bbox = data.heatmap.bbox;
+                const w = data.heatmap.resolution.width;
+                const h = data.heatmap.resolution.height;
+                const values = data.heatmap.values;
 
-                const heatPoints = data.heatmap.features.map(f => [
-                    f.geometry.coordinates[1],
-                    f.geometry.coordinates[0],
-                    Math.min(f.properties.value / maxRef, 1)
-                ]);
+                // Taille d'une cellule
+                const cellLatSize = (bbox.lat_max - bbox.lat_min) / (h - 1);
+                const cellLonSize = (bbox.lon_max - bbox.lon_min) / (w - 1);
 
-                heatLayer = L.heatLayer(heatPoints, {
-                    radius: 18, blur: 12, maxZoom: 10, max: 1.0, minOpacity: 0.25,
-                    gradient: { 0.0: '#2ecc71', 0.2: '#f1c40f', 0.4: '#e67e22', 0.6: '#e74c3c', 0.8: '#8e44ad', 1.0: '#5b2c6f' }
-                }).addTo(map);
+                heatLayer = L.layerGroup();
+                let nbDrawn = 0;
+
+                for (let row = 0; row < h; row++) {
+                    for (let col = 0; col < w; col++) {
+                        const value = values[row][col];
+                        if (value === null) continue;
+
+                        // Position du centre de la cellule
+                        const lat = bbox.lat_min + (row / (h - 1)) * (bbox.lat_max - bbox.lat_min);
+                        const lon = bbox.lon_min + (col / (w - 1)) * (bbox.lon_max - bbox.lon_min);
+
+                        // Bounds du rectangle (cellule)
+                        const halfLat = cellLatSize / 2;
+                        const halfLon = cellLonSize / 2;
+                        const bounds = [
+                            [lat - halfLat, lon - halfLon],
+                            [lat + halfLat, lon + halfLon]
+                        ];
+
+                        // 🆕 Couleur Atmo selon la VRAIE valeur
+                        const color = getValueColor(value, pollutant);
+
+                        L.rectangle(bounds, {
+                            color: 'transparent',
+                            fillColor: color,
+                            fillOpacity: 0.65,
+                            weight: 0,
+                            interactive: false  // Pas de clic = meilleure perf
+                        }).addTo(heatLayer);
+
+                        nbDrawn++;
+                    }
+                }
+
+                heatLayer.addTo(map);
+                console.log(`Heatmap: ${nbDrawn} cellules colorées Atmo (${w}×${h})`);
             }
 
+            // ============================================
+            // STATIONS (marqueurs avec couleurs Atmo)
+            // ============================================
             stationsLayer = L.layerGroup().addTo(map);
             if (data.stations && Array.isArray(data.stations)) {
                 currentStationsData = data.stations;
@@ -320,24 +344,21 @@ $thresholds = [
                     const value = s.properties.value;
                     const color = getValueColor(value, pollutant);
                     const marker = L.circleMarker([s.geometry.coordinates[1], s.geometry.coordinates[0]], {
-                        radius: 7, fillColor: color, color: '#fff', weight: 2, opacity: 1, fillOpacity: 0.9
+                        radius: 7,
+                        fillColor: color,
+                        color: '#fff',
+                        weight: 2,
+                        opacity: 1,
+                        fillOpacity: 0.95
                     });
 
                     marker.bindPopup(
                         `<strong>${s.properties.name}</strong><br>${pollutant}: <strong>${value}</strong>`,
-                        { 
-                            offset: [0, 10],
-                            className: 'station-popup-bottom'
-                        }
+                        { offset: [0, 10], className: 'station-popup-bottom' }
                     );
 
-                    marker.on('click', function() {
-                        showStationInfo(s);
-                    });
-
-                    marker.on('mouseover', function() {
-                        showStationInfo(s);
-                    });
+                    marker.on('click', function() { showStationInfo(s); });
+                    marker.on('mouseover', function() { showStationInfo(s); });
 
                     marker.addTo(stationsLayer);
                 });
@@ -352,18 +373,33 @@ $thresholds = [
         }
     }
 
+    // 🆕 Légende Atmo dynamique avec barres colorées et seuils
     function updateLegend(pollutant) {
-        const colors = getColorScale(pollutant);
+        const thresholds = POLLUTANT_THRESHOLDS[pollutant];
+        if (!thresholds) return;
+
         const gradient = document.getElementById('legend-gradient');
-        if (gradient) gradient.style.background = `linear-gradient(to right, ${colors.join(', ')})`;
+        if (gradient) {
+            // Barres distinctes pour chaque niveau
+            gradient.style.background = `linear-gradient(to right,
+                ${ATMO_COLORS.bon} 0%, ${ATMO_COLORS.bon} 16.66%,
+                ${ATMO_COLORS.moyen} 16.66%, ${ATMO_COLORS.moyen} 33.33%,
+                ${ATMO_COLORS.degrade} 33.33%, ${ATMO_COLORS.degrade} 50%,
+                ${ATMO_COLORS.mauvais} 50%, ${ATMO_COLORS.mauvais} 66.66%,
+                ${ATMO_COLORS.tresMauvais} 66.66%, ${ATMO_COLORS.tresMauvais} 83.33%,
+                ${ATMO_COLORS.extreme} 83.33%, ${ATMO_COLORS.extreme} 100%
+            )`;
+        }
 
         const labelsContainer = document.getElementById('legend-labels');
-        const thresholds = POLLUTANT_THRESHOLDS[pollutant];
-        if (labelsContainer && thresholds) {
+        if (labelsContainer) {
             labelsContainer.innerHTML = `
-                <span>0</span>
-                <span>${thresholds[Math.floor(thresholds.length/2)]}</span>
-                <span>${thresholds[thresholds.length-1]}+</span>
+                <span title="Bon">0</span>
+                <span title="Moyen">${thresholds[0]}</span>
+                <span title="Dégradé">${thresholds[1]}</span>
+                <span title="Mauvais">${thresholds[2]}</span>
+                <span title="Très mauvais">${thresholds[3]}</span>
+                <span title="Extrêmement mauvais">${thresholds[4]}+</span>
             `;
         }
     }
@@ -376,7 +412,6 @@ $thresholds = [
         await loadGuyaneBorder();
         await loadMapData('european_aqi');
 
-        // Corriger la taille UNE seule fois, puis centrer sur la Guyane
         let centered = false;
         function centerOnGuyane() {
             if (centered) return;
@@ -390,7 +425,6 @@ $thresholds = [
             }
         }
 
-        // Attendre que le container soit bien dimensionné
         setTimeout(centerOnGuyane, 300);
         setTimeout(centerOnGuyane, 800);
 
